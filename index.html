@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Flappy Divercell — Fullscreen Custom</title>
+  <style>
+    html,body {
+      margin:0; padding:0; height:100%; overflow:hidden;
+      display:flex; justify-content:center; align-items:center;
+      background:#000;
+    }
+    canvas {
+      width:100vw; height:100vh; display:block;
+    }
+    .ui {
+      position:absolute; inset:0; pointer-events:none;
+      display:flex; flex-direction:column; justify-content:space-between; padding:12px;
+    }
+    .btn {
+      pointer-events:auto;
+      padding:6px 10px;
+      background:rgba(255,255,255,.9);
+      backdrop-filter:blur(6px);
+      border-radius:8px;
+      font-weight:600;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="ui">
+    <div style="display:flex;justify-content:center;gap:8px;margin-top:8px">
+      <div id="scoreBox" class="btn">Score: 0</div>
+      <div id="bestBox" class="btn">Best: 0</div>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:8px;margin:8px">
+      <div id="tapHint" class="btn">Tap / Space to flap</div>
+      <div id="restartBtn" class="btn" style="display:none">Restart</div>
+    </div>
+  </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let W = window.innerWidth, H = window.innerHeight;
+canvas.width = W; canvas.height = H;
+
+// === Load custom images ===
+const bgImg   = new Image(); bgImg.src   = "bg.png";     // background kamu
+const pipeImg = new Image(); pipeImg.src = "pipe.png";   // pipe kamu
+const birdImg = new Image(); birdImg.src = "bird.png";   // burung kamu
+
+// === Game state ===
+let frames=0, state='menu';
+let score=0, best=Number(localStorage.getItem('flappy_best')||0);
+const gravity=0.35, pipeGap=160, pipeW=60;
+const groundY=H-80;
+
+const bird = {x:120,y:H/2,vy:0,w:40,h:32,rot:0,alive:true};
+const pipes=[];
+
+function resize(){
+  W=window.innerWidth; H=window.innerHeight;
+  canvas.width=W; canvas.height=H;
+}
+window.addEventListener('resize', resize);
+
+function flap(){
+  if(state==='menu'){ state='playing'; }
+  if(state==='playing'){ bird.vy=-7; }
+  if(state==='dead'){ restart(); }
+}
+window.addEventListener('keydown',e=>{ if(e.code==='Space'){ flap(); e.preventDefault(); }});
+window.addEventListener('pointerdown', flap);
+
+document.getElementById('restartBtn').addEventListener('click', restart);
+
+function spawnPipe(){
+  const min=80, max=H-pipeGap-160;
+  const top=Math.floor(Math.random()*(max-min)+min);
+  pipes.push({x:W, top:top, bottom:top+pipeGap, passed:false});
+}
+
+function update(){
+  frames++;
+  if(state!=='playing') return;
+
+  if(frames%90===0) spawnPipe();
+
+  bird.vy+=gravity; bird.y+=bird.vy;
+  bird.rot=Math.max(-0.6,Math.min(1.1,bird.vy/8));
+
+  for(let p of pipes){ p.x-=3; }
+  while(pipes.length && pipes[0].x<-pipeW) pipes.shift();
+
+  for(let p of pipes){
+    if(!p.passed && p.x+pipeW<bird.x){
+      p.passed=true; score++;
+      document.getElementById('scoreBox').textContent='Score: '+score;
+      if(score>best){ best=score; localStorage.setItem('flappy_best',best); document.getElementById('bestBox').textContent='Best: '+best; }
+    }
+    const collideX = bird.x+bird.w/2>p.x && bird.x-bird.w/2<p.x+pipeW;
+    if(collideX){
+      if(bird.y-bird.h/2<p.top || bird.y+bird.h/2>p.bottom){ die(); }
+    }
+  }
+  if(bird.y+bird.h/2>=H){ die(); }
+}
+
+function die(){
+  if(state==='dead') return;
+  state='dead'; bird.alive=false;
+  document.getElementById('restartBtn').style.display='inline-block';
+}
+
+function restart(){
+  pipes.length=0; frames=0; score=0;
+  document.getElementById('scoreBox').textContent='Score: 0';
+  document.getElementById('bestBox').textContent='Best: '+best;
+  bird.y=H/2; bird.vy=0; bird.alive=true; state='menu';
+  document.getElementById('restartBtn').style.display='none';
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  if(bgImg.complete) ctx.drawImage(bgImg,0,0,W,H);
+  else { ctx.fillStyle='#70c5ce'; ctx.fillRect(0,0,W,H); }
+
+  for(let p of pipes){
+    if(pipeImg.complete){
+      ctx.drawImage(pipeImg,p.x,p.bottom,pipeW,H-p.bottom);
+      ctx.save();
+      ctx.translate(p.x+pipeW/2,p.top);
+      ctx.rotate(Math.PI);
+      ctx.drawImage(pipeImg,-pipeW/2,0,pipeW,H);
+      ctx.restore();
+    } else {
+      ctx.fillStyle='green';
+      ctx.fillRect(p.x,0,pipeW,p.top);
+      ctx.fillRect(p.x,p.bottom,pipeW,H-p.bottom);
+    }
+  }
+
+  if(birdImg.complete){
+    ctx.save();
+    ctx.translate(bird.x,bird.y);
+    ctx.rotate(bird.rot);
+    ctx.drawImage(birdImg,-bird.w/2,-bird.h/2,bird.w,bird.h);
+    ctx.restore();
+  } else {
+    ctx.fillStyle='yellow';
+    ctx.beginPath(); ctx.arc(bird.x,bird.y,16,0,Math.PI*2); ctx.fill();
+  }
+
+  if(state==='menu'){
+    ctx.fillStyle='white'; ctx.font='28px Arial'; ctx.textAlign='center';
+    ctx.fillText('Flappy Divercell',W/2,80);
+  }
+  if(state==='dead'){
+    ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(W/2-100,H/2-50,200,100);
+    ctx.fillStyle='white'; ctx.font='22px Arial'; ctx.fillText('Game Over',W/2,H/2);
+  }
+}
+
+function loop(){ update(); draw(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>
